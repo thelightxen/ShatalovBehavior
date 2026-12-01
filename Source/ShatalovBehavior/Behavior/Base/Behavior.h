@@ -46,6 +46,8 @@ public:
 	}
 };
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnFinish, EBehaviorResult, Result, FString, FailedCode);
+
 USTRUCT(BlueprintType)
 struct FBehaviorData
 {
@@ -125,12 +127,18 @@ public:
 
 	UPROPERTY()
 	bool bIsInterrupted;
+	
+	UPROPERTY()
+	bool bIsLocked;
 
 	UPROPERTY(BlueprintReadOnly)
 	bool bIsFinishing;
 
 	UPROPERTY()
 	AActor* UsedActor;
+	
+	UPROPERTY(BlueprintAssignable)
+	FOnFinish OnFinishBehavior;
 
 public:
 	UBehavior(const FObjectInitializer& ObjectInitializer);
@@ -161,6 +169,11 @@ public: // Blueprints
 	UFUNCTION(BlueprintNativeEvent, Category = Behavior)
 	void OnChildBehaviorFinished(TSubclassOf<UBehavior> Behavior, EBehaviorResult Result, const FString& FailedCode);
 	virtual void OnChildBehaviorFinished_Implementation(TSubclassOf<UBehavior> Behavior, EBehaviorResult Result, const FString& FailedCode) {};
+	
+	// Task is interrupted externally
+	UFUNCTION(BlueprintNativeEvent, Category = Behavior)
+	void OnInterrupt();
+	virtual void OnInterrupt_Implementation() {};
 
 	/* UFUNCTION(BlueprintNativeEvent, Category = Behavior)
 	void NotifyAnim(const UNativeAnimNotify* AnimNotify, class UAnimSequenceBase* Animation);
@@ -176,12 +189,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Behavior)
 	void FinishBehavior(TEnumAsByte<EBehaviorResult> Result, const FString& FailedCode = "");
 
+	// Calls Interrupt event for fast finishing tasks
 	UFUNCTION(BlueprintCallable, Category = Behavior)
-	void SetIsInterrupted(bool IsInterrupted);
-
+	void SetInterrupted();
+	
 	UFUNCTION(BlueprintPure, Category = Behavior)
 	bool IsInterrupted() const { return bIsInterrupted; };
-
+	
+	// Prevent finising tasks and all childs.
+	UFUNCTION(BlueprintCallable, Category = Behavior)
+	void SetIsLocked(bool IsLocked);
+	
+	UFUNCTION(BlueprintPure, Category = Behavior)
+	bool IsLocked() const { return bIsLocked; };
+	
 	UFUNCTION(BlueprintCallable, Category = Behavior)
 	TArray<FString> GetDebugHierarchi();
 

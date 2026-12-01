@@ -10,7 +10,7 @@
 DEFINE_LOG_CATEGORY(LogBehavior);
 
 UBehavior::UBehavior(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer), TaskQueue(nullptr), bIsInterrupted(false), bSelectingTask(false)
+	: Super(ObjectInitializer), TaskQueue(nullptr), bIsInterrupted(false), bIsLocked(false), bOneInstance(false), bSelectingTask(false)
 {
 	bTickingTask = true;
 }
@@ -34,14 +34,14 @@ void UBehavior::TickTask(float DeltaTime)
 	Super::TickTask(DeltaTime);
 	BehTick(DeltaTime);
 
-	if (!IsInterrupted() && m_bNeedToFinish)
+	if (!IsLocked() && m_bNeedToFinish)
 	{
 		EndTask();
 		m_bNeedToFinish = false;
 		return;
 	}
 	
-	if (!IsInterrupted() && DelayedTasks.Num() > 0)
+	if (!IsLocked() && DelayedTasks.Num() > 0)
 	{
 		for (int i = 0; i < DelayedTasks.Num() ; i++)
 		{
@@ -61,7 +61,7 @@ void UBehavior::TickTask(float DeltaTime)
 	}
 
 	// Wait for behavior Queue
-	if (!IsInterrupted() && IsValid(TaskQueue))
+	if (!IsLocked() && IsValid(TaskQueue))
 	{
 		if (TaskQueue->Type == BT_Base)
 		{
@@ -117,7 +117,7 @@ UBehavior* UBehavior::RunBehavior(TSubclassOf<UBehavior> Behavior, bool bReady)
 			BehNew->ReadyForActivation();
 		break;
 	case BT_Default:
-		if (!IsValid(GetChildBehavior()) || BehNew->Priority <= GetChildBehavior()->Priority && !GetChildBehavior()->IsInterrupted())
+		if (!IsValid(GetChildBehavior()) || BehNew->Priority <= GetChildBehavior()->Priority && !GetChildBehavior()->IsLocked())
 		{
 			if (IsValid(GetChildBehavior()) && !GetChildBehavior()->IsFinished())
 				GetChildBehavior()->FinishBehavior(BR_Skipped, "OverrideTask");
@@ -137,7 +137,7 @@ UBehavior* UBehavior::RunBehavior(TSubclassOf<UBehavior> Behavior, bool bReady)
 		if (!GetBehaviorOwner())
 			break;
 
-		if (!IsInterrupted())
+		if (!IsLocked())
 		{
 			BehNew->InitTask(*GetBehaviorOwner(), BehNew->Priority);
 			if (bReady)
@@ -186,7 +186,7 @@ void UBehavior::FinishBehavior(TEnumAsByte<EBehaviorResult> Result, const FStrin
 		FinishResult = Result;
 		FinishFailedCode = FailedCode;
 
-		if (IsInterrupted())
+		if (IsLocked())
 		{
 			m_bNeedToFinish = true;
 			return;
@@ -207,6 +207,7 @@ void UBehavior::OnDestroy(bool bInOwnerFinished)
 	if (IsValid(Parent))
 	{
 		Parent->OnChildBehaviorFinished(GetClass(), FinishResult, *FinishFailedCode);
+		OnFinishBehavior.Broadcast(FinishResult, FinishFailedCode);
 
 		if (Parent->Type == BT_Base && Parent->GetChildBehavior() == this && bOwnedByBase)
 		{
@@ -229,12 +230,18 @@ void UBehavior::OnDestroy(bool bInOwnerFinished)
 		Super::OnDestroy(bInOwnerFinished);
 }
 
-void UBehavior::SetIsInterrupted(bool IsInterrupted)
+void UBehavior::SetInterrupted()
 {
-	bIsInterrupted = IsInterrupted;
+	bIsInterrupted = true;
+	OnInterrupt();
+}
+
+void UBehavior::SetIsLocked(bool IsLocked)
+{
+	bIsLocked = IsLocked;
 
 	if (IsValid(GetParentBehavior()))
-		GetParentBehavior()->SetIsInterrupted(IsInterrupted);
+		GetParentBehavior()->SetIsLocked(IsLocked);
 }
 
 TArray<FString> UBehavior::GetDebugHierarchi()
@@ -298,7 +305,7 @@ UBehavior* UBehavior::GetLastBehavior()
 
 void UBehavior::Ready()
 {
-	if (IsInterrupted())
+	if (IsLocked())
 		return;
 
 	if (GetState() == EGameplayTaskState::AwaitingActivation)
